@@ -6,6 +6,7 @@ const links = [
   { to: "/suppliers", label: "Suppliers" },
   { to: "/purchases", label: "Purchases" },
   { to: "/sales", label: "Sales" },
+  { to: "/history", label: "History" },
 ];
 
 export default function Layout() {
@@ -56,4 +57,4 @@ export default function Layout() {
       </main>
     </div>
   );
-}
+}

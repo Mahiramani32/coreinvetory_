@@ -32,13 +32,15 @@ app.use("/api/products", productRoutes);
 const purchaseRoutes = require("./routes/purchases");
 const saleRoutes = require("./routes/sales");
 const dashboardRoutes = require("./routes/dashboard");
+const movementRoutes = require("./routes/movements");
 app.use("/api/purchases", purchaseRoutes);
 app.use("/api/sales", saleRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/movements", movementRoutes);
 app.get("/api/me", verifyToken, (req, res) => {
   res.json(req.user);
 });
 
 app.listen(5000, () => {
   console.log("Server running on http://localhost:5000");
-});
+});
