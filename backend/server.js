@@ -11,7 +11,7 @@ const { verifyToken } = require("./middleware/auth");
 const app = express();
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "2mb" })); // 2mb so a 1000-row import fits
 
 app.get("/", (req, res) => {
   res.send("CoreInventory backend is running!");
@@ -33,10 +33,12 @@ const purchaseRoutes = require("./routes/purchases");
 const saleRoutes = require("./routes/sales");
 const dashboardRoutes = require("./routes/dashboard");
 const movementRoutes = require("./routes/movements");
+const importRoutes = require("./routes/imports");
 app.use("/api/purchases", purchaseRoutes);
 app.use("/api/sales", saleRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/movements", movementRoutes);
+app.use("/api/import", importRoutes);
 app.get("/api/me", verifyToken, (req, res) => {
   res.json(req.user);
 });

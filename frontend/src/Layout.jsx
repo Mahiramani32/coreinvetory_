@@ -7,6 +7,7 @@ const links = [
   { to: "/purchases", label: "Purchases" },
   { to: "/sales", label: "Sales" },
   { to: "/history", label: "History" },
+  { to: "/import-export", label: "Import / Export" },
 ];
 
 export default function Layout() {

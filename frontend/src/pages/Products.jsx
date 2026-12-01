@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "../api";
+import { listCategories, filterAndSort } from "../utils/productFilters";
 
 const emptyForm = {
   name: "",
@@ -26,6 +27,12 @@ export default function Products() {
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [message, setMessage] = useState("");
+
+  // search / filter / sort (all done in the browser, instantly)
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [sort, setSort] = useState({ key: "", dir: "asc" });
 
   async function loadData() {
     try {
@@ -95,6 +102,43 @@ export default function Products() {
     } catch (err) {
       setMessage(err.response?.data?.message || "Could not delete");
     }
+  }
+
+  const visible = filterAndSort(products, {
+    search,
+    category: categoryFilter,
+    status: statusFilter,
+    sortKey: sort.key,
+    sortDir: sort.dir,
+  });
+  const filtersActive = search.trim() !== "" || categoryFilter !== "" || statusFilter !== "";
+
+  function clearFilters() {
+    setSearch("");
+    setCategoryFilter("");
+    setStatusFilter("");
+  }
+
+  // click a heading: first click sorts ascending, second descending, third clears the sort
+  function toggleSort(key) {
+    setSort((s) => {
+      if (s.key !== key) return { key, dir: "asc" };
+      if (s.dir === "asc") return { key, dir: "desc" };
+      return { key: "", dir: "asc" };
+    });
+  }
+
+  function sortTh(label, key) {
+    const arrow = sort.key === key ? (sort.dir === "asc" ? " ▲" : " ▼") : "";
+    return (
+      <th
+        className="p-3 cursor-pointer select-none hover:bg-gray-100"
+        onClick={() => toggleSort(key)}
+      >
+        {label}
+        {arrow}
+      </th>
+    );
   }
 
   return (
@@ -194,31 +238,71 @@ export default function Products() {
         </form>
       )}
 
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <input
+          type="search"
+          placeholder="Search name, category or supplier"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="border rounded px-3 py-2 bg-white w-72"
+        />
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          className="border rounded px-3 py-2 bg-white"
+        >
+          <option value="">All categories</option>
+          {listCategories(products).map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="border rounded px-3 py-2 bg-white"
+        >
+          <option value="">All statuses</option>
+          <option value="Available">Available</option>
+          <option value="Low Stock">Low Stock</option>
+          <option value="Out of Stock">Out of Stock</option>
+        </select>
+        {filtersActive && (
+          <button onClick={clearFilters} className="text-sm text-blue-600 hover:underline">
+            Clear filters
+          </button>
+        )}
+        <span className="text-sm text-gray-500 ml-auto">
+          Showing {visible.length} of {products.length} products
+        </span>
+      </div>
+
       <div className="bg-white rounded shadow overflow-x-auto">
         <table className="w-full text-left">
           <thead className="bg-gray-50 border-b">
             <tr>
-              <th className="p-3">Name</th>
-              <th className="p-3">Category</th>
-              <th className="p-3">Price</th>
-              <th className="p-3">Quantity</th>
+              {sortTh("Name", "name")}
+              {sortTh("Category", "category")}
+              {sortTh("Price", "price")}
+              {sortTh("Quantity", "quantity")}
               <th className="p-3">Supplier</th>
               <th className="p-3">Status</th>
               {isAdmin && <th className="p-3">Actions</th>}
             </tr>
           </thead>
           <tbody>
-            {products.length === 0 && (
+            {visible.length === 0 && (
               <tr>
                 <td colSpan="7" className="p-4 text-center text-gray-500">
-                  No products yet
+                  {products.length === 0 ? "No products yet" : "No products match your search or filters"}
                 </td>
               </tr>
             )}
-            {products.map((p) => (
+            {visible.map((p) => (
               <tr key={p.id} className="border-b">
                 <td className="p-3">{p.name}</td>
-                <td className="p-3">{p.category}</td>
+                <td className="p-3">{p.category || "-"}</td>
                 <td className="p-3">₹{p.price}</td>
                 <td className="p-3">{p.quantity}</td>
                 <td className="p-3">{p.supplier_name || "-"}</td>

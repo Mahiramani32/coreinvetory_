@@ -8,6 +8,7 @@ import Purchases from "./pages/Purchases.jsx";
 import Sales from "./pages/Sales.jsx";
 import Register from "./pages/Register.jsx";
 import History from "./pages/History.jsx";
+import ImportExport from "./pages/ImportExport.jsx";
 
 function Protected({ children }) {
   const token = localStorage.getItem("token");
@@ -33,6 +34,7 @@ export default function App() {
         <Route path="purchases" element={<Purchases />} />
         <Route path="sales" element={<Sales />} />
         <Route path="history" element={<History />} />
+        <Route path="import-export" element={<ImportExport />} />
       </Route>
     </Routes>
   );
