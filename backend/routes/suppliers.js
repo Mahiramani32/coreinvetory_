@@ -4,7 +4,6 @@ const { verifyToken, adminOnly } = require("../middleware/auth");
 
 const router = express.Router();
 
-// Get all suppliers
 router.get("/", verifyToken, async (req, res) => {
   try {
     const [rows] = await db.query("SELECT * FROM suppliers ORDER BY id DESC");
@@ -14,7 +13,6 @@ router.get("/", verifyToken, async (req, res) => {
   }
 });
 
-// Add a supplier
 router.post("/", verifyToken, adminOnly, async (req, res) => {
   try {
     const { name, phone, email, address } = req.body;
@@ -28,7 +26,6 @@ router.post("/", verifyToken, adminOnly, async (req, res) => {
   }
 });
 
-// Edit a supplier
 router.put("/:id", verifyToken, adminOnly, async (req, res) => {
   try {
     const { name, phone, email, address } = req.body;
@@ -42,7 +39,6 @@ router.put("/:id", verifyToken, adminOnly, async (req, res) => {
   }
 });
 
-// Delete a supplier
 router.delete("/:id", verifyToken, adminOnly, async (req, res) => {
   try {
     await db.query("DELETE FROM suppliers WHERE id=?", [req.params.id]);

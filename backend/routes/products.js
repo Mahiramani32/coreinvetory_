@@ -4,14 +4,12 @@ const { verifyToken, adminOnly } = require("../middleware/auth");
 
 const router = express.Router();
 
-// Work out stock status (not stored in the database)
 function getStatus(p) {
   if (p.quantity === 0) return "Out of Stock";
   if (p.quantity <= p.minimum_stock) return "Low Stock";
   return "Available";
 }
 
-// Get all products (with supplier name and stock status)
 router.get("/", verifyToken, async (req, res) => {
   try {
     const [rows] = await db.query(
@@ -27,7 +25,6 @@ router.get("/", verifyToken, async (req, res) => {
   }
 });
 
-// Add a product
 router.post("/", verifyToken, adminOnly, async (req, res) => {
   try {
     const { name, category, price, quantity, minimum_stock, supplier_id } = req.body;
@@ -42,7 +39,6 @@ router.post("/", verifyToken, adminOnly, async (req, res) => {
   }
 });
 
-// Edit a product
 router.put("/:id", verifyToken, adminOnly, async (req, res) => {
   try {
     const { name, category, price, minimum_stock, supplier_id } = req.body;
@@ -58,7 +54,6 @@ router.put("/:id", verifyToken, adminOnly, async (req, res) => {
   }
 });
 
-// Delete a product
 router.delete("/:id", verifyToken, adminOnly, async (req, res) => {
   try {
     await db.query("DELETE FROM products WHERE id=?", [req.params.id]);

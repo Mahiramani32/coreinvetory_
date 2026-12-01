@@ -4,7 +4,6 @@ const { verifyToken } = require("../middleware/auth");
 
 const router = express.Router();
 
-// Get all sales
 router.get("/", verifyToken, async (req, res) => {
   try {
     const [rows] = await db.query(
@@ -19,7 +18,6 @@ router.get("/", verifyToken, async (req, res) => {
   }
 });
 
-// Record a sale (stock goes DOWN)
 router.post("/", verifyToken, async (req, res) => {
   const { product_id, quantity } = req.body;
 
@@ -31,7 +29,6 @@ router.post("/", verifyToken, async (req, res) => {
   try {
     await conn.beginTransaction();
 
-    // FOR UPDATE locks this row so two sales can't use the same stock
     const [products] = await conn.query(
       "SELECT quantity FROM products WHERE id = ? FOR UPDATE",
       [product_id]

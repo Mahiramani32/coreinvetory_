@@ -4,7 +4,6 @@ const { verifyToken } = require("../middleware/auth");
 
 const router = express.Router();
 
-// Get all purchases
 router.get("/", verifyToken, async (req, res) => {
   try {
     const [rows] = await db.query(
@@ -21,7 +20,6 @@ router.get("/", verifyToken, async (req, res) => {
   }
 });
 
-// Record a purchase (stock goes UP)
 router.post("/", verifyToken, async (req, res) => {
   const { product_id, supplier_id, quantity } = req.body;
 
@@ -39,7 +37,6 @@ router.post("/", verifyToken, async (req, res) => {
       return res.status(404).json({ message: "Product not found" });
     }
 
-    // If no supplier is sent, use the product's own supplier
     const finalSupplier = supplier_id || products[0].supplier_id;
 
     await conn.query(
