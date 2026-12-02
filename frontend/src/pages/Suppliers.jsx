@@ -1,24 +1,42 @@
 import { useEffect, useState } from "react";
 import api from "../api";
+import Drawer from "../ui/Drawer";
+import { useFeedback } from "../ui/Feedback";
+import { EmptyState, Field, PageHeader, SkeletonRows } from "../ui/Bits";
+import { IconEdit, IconPlus, IconTrash } from "../ui/Icons";
 
 const emptyForm = { name: "", phone: "", email: "", address: "" };
 
+function readUser() {
+  try {
+    return JSON.parse(localStorage.getItem("user")) || {};
+  } catch {
+    return {};
+  }
+}
+
 export default function Suppliers() {
-  const user = JSON.parse(localStorage.getItem("user"));
-  const isAdmin = user.role === "admin";
+  const isAdmin = readUser().role === "admin";
+  const { toast, confirm } = useFeedback();
 
   const [suppliers, setSuppliers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
-  const [message, setMessage] = useState("");
+  const [formError, setFormError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   async function loadData() {
     try {
       const res = await api.get("/suppliers");
       setSuppliers(res.data);
-    } catch (err) {
-      setMessage("Could not load suppliers");
+      setLoadError("");
+    } catch {
+      setLoadError("Could not load suppliers. Check that the server is running.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -33,162 +51,177 @@ export default function Suppliers() {
   function openAdd() {
     setForm(emptyForm);
     setEditingId(null);
+    setFormError("");
     setShowForm(true);
-    setMessage("");
   }
 
   function openEdit(s) {
-    setForm({
-      name: s.name,
-      phone: s.phone || "",
-      email: s.email || "",
-      address: s.address || "",
-    });
+    setForm({ name: s.name, phone: s.phone || "", email: s.email || "", address: s.address || "" });
     setEditingId(s.id);
+    setFormError("");
     setShowForm(true);
-    setMessage("");
+  }
+
+  function closeForm() {
+    setShowForm(false);
+    setEditingId(null);
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
+    setSaving(true);
+    setFormError("");
     try {
       if (editingId) {
         await api.put(`/suppliers/${editingId}`, form);
+        toast.ok(`Saved changes to ${form.name}`);
       } else {
         await api.post("/suppliers", form);
+        toast.ok(`Added ${form.name}`);
       }
-      setShowForm(false);
+      closeForm();
       setForm(emptyForm);
-      setEditingId(null);
       loadData();
     } catch (err) {
-      setMessage(err.response?.data?.message || "Something went wrong");
+      setFormError(err.response?.data?.message || "Could not save the supplier.");
+    } finally {
+      setSaving(false);
     }
   }
 
-  async function handleDelete(id) {
-    if (!window.confirm("Delete this supplier?")) return;
+  async function handleDelete(s) {
+    const ok = await confirm({
+      title: `Delete ${s.name}?`,
+      body: "Products from this supplier will no longer show a supplier.",
+      confirmLabel: "Delete supplier",
+      danger: true,
+    });
+    if (!ok) return;
     try {
-      await api.delete(`/suppliers/${id}`);
-      setMessage("");
+      await api.delete(`/suppliers/${s.id}`);
+      toast.ok(`Deleted ${s.name}`);
       loadData();
     } catch (err) {
-      setMessage(err.response?.data?.message || "Could not delete");
+      toast.error(err.response?.data?.message || "Could not delete the supplier.");
     }
   }
 
   return (
-    <div>
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold">Suppliers</h1>
-        {isAdmin && (
-          <button
-            onClick={openAdd}
-            className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700"
+    <>
+      <PageHeader
+        title="Suppliers"
+        subtitle="Who you buy from."
+        actions={
+          isAdmin && (
+            <button className="btn btn-primary" onClick={openAdd}>
+              <IconPlus size={16} /> Add supplier
+            </button>
+          )
+        }
+      />
+
+      {loadError && (
+        <div className="form-error" style={{ marginBottom: 16 }}>
+          {loadError}
+        </div>
+      )}
+
+      <div className="panel">
+        {loading ? (
+          <SkeletonRows rows={4} cols={4} />
+        ) : suppliers.length === 0 ? (
+          <EmptyState
+            title="No suppliers yet"
+            actions={
+              isAdmin && (
+                <button className="btn btn-primary" onClick={openAdd}>
+                  <IconPlus size={16} /> Add supplier
+                </button>
+              )
+            }
           >
-            + Add Supplier
-          </button>
+            Add the people you buy from so each product can show where it comes from.
+          </EmptyState>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Phone</th>
+                  <th>Email</th>
+                  <th>Address</th>
+                  {isAdmin && <th aria-label="Actions" />}
+                </tr>
+              </thead>
+              <tbody>
+                {suppliers.map((s) => (
+                  <tr key={s.id}>
+                    <td style={{ fontWeight: 600 }}>{s.name}</td>
+                    <td>{s.phone || "-"}</td>
+                    <td>{s.email ? <a href={`mailto:${s.email}`}>{s.email}</a> : "-"}</td>
+                    <td>{s.address || "-"}</td>
+                    {isAdmin && (
+                      <td>
+                        <div className="row-actions">
+                          <button className="icon-btn" aria-label={`Edit ${s.name}`} title="Edit" onClick={() => openEdit(s)}>
+                            <IconEdit />
+                          </button>
+                          <button
+                            className="icon-btn danger"
+                            aria-label={`Delete ${s.name}`}
+                            title="Delete"
+                            onClick={() => handleDelete(s)}
+                          >
+                            <IconTrash />
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
-      {message && <p className="text-red-600 mb-4">{message}</p>}
-
       {showForm && (
-        <form
-          onSubmit={handleSubmit}
-          className="bg-white p-6 rounded shadow mb-6 grid grid-cols-2 gap-4"
+        <Drawer
+          title={editingId ? "Edit supplier" : "Add supplier"}
+          onClose={closeForm}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={closeForm}>
+                Cancel
+              </button>
+              <button type="submit" form="supplier-form" className="btn btn-primary" disabled={saving}>
+                {saving ? "Saving..." : editingId ? "Save changes" : "Add supplier"}
+              </button>
+            </>
+          }
         >
-          <input
-            name="name"
-            placeholder="Supplier name"
-            value={form.name}
-            onChange={handleChange}
-            className="border rounded px-3 py-2"
-            required
-          />
-          <input
-            name="phone"
-            placeholder="Phone"
-            value={form.phone}
-            onChange={handleChange}
-            className="border rounded px-3 py-2"
-          />
-          <input
-            name="email"
-            type="email"
-            placeholder="Email"
-            value={form.email}
-            onChange={handleChange}
-            className="border rounded px-3 py-2"
-          />
-          <input
-            name="address"
-            placeholder="Address"
-            value={form.address}
-            onChange={handleChange}
-            className="border rounded px-3 py-2"
-          />
-          <div className="col-span-2 flex gap-3">
-            <button className="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700">
-              {editingId ? "Update" : "Save"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="bg-gray-300 px-4 py-2 rounded hover:bg-gray-400"
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
-
-      <div className="bg-white rounded shadow overflow-x-auto">
-        <table className="w-full text-left">
-          <thead className="bg-gray-50 border-b">
-            <tr>
-              <th className="p-3">Name</th>
-              <th className="p-3">Phone</th>
-              <th className="p-3">Email</th>
-              <th className="p-3">Address</th>
-              {isAdmin && <th className="p-3">Actions</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {suppliers.length === 0 && (
-              <tr>
-                <td colSpan="5" className="p-4 text-center text-gray-500">
-                  No suppliers yet
-                </td>
-              </tr>
+          <form id="supplier-form" className="drawer-body" onSubmit={handleSubmit}>
+            {formError && (
+              <div className="form-error" role="alert">
+                {formError}
+              </div>
             )}
-            {suppliers.map((s) => (
-              <tr key={s.id} className="border-b">
-                <td className="p-3">{s.name}</td>
-                <td className="p-3">{s.phone}</td>
-                <td className="p-3">{s.email}</td>
-                <td className="p-3">{s.address}</td>
-                {isAdmin && (
-                  <td className="p-3 space-x-2">
-                    <button
-                      onClick={() => openEdit(s)}
-                      className="text-blue-600 hover:underline"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => handleDelete(s.id)}
-                      className="text-red-600 hover:underline"
-                    >
-                      Delete
-                    </button>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+            <Field label="Supplier name">
+              <input className="field" name="name" value={form.name} onChange={handleChange} required />
+            </Field>
+            <Field label="Phone">
+              <input className="field" name="phone" type="tel" value={form.phone} onChange={handleChange} />
+            </Field>
+            <Field label="Email">
+              <input className="field" name="email" type="email" value={form.email} onChange={handleChange} />
+            </Field>
+            <Field label="Address">
+              <input className="field" name="address" value={form.address} onChange={handleChange} />
+            </Field>
+          </form>
+        </Drawer>
+      )}
+    </>
   );
 }

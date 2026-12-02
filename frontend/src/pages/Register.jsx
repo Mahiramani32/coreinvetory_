@@ -1,74 +1,82 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api";
+import AuthShell from "../ui/AuthShell";
+import { useFeedback } from "../ui/Feedback";
 
 export default function Register() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  const { toast } = useFeedback();
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
+    setBusy(true);
     try {
       await api.post("/register", { name, email, password });
-      alert("Account created! Please log in.");
+      toast.ok("Account created. Sign in to continue.");
       navigate("/login");
     } catch (err) {
-      setError(err.response?.data?.message || "Something went wrong");
+      setError(err.response?.data?.message || "Could not create the account. Check that the server is running.");
+      setBusy(false);
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100">
-      <form
-        onSubmit={handleSubmit}
-        className="bg-white p-8 rounded-lg shadow w-full sm:max-w-sm"
-      >
-        <h1 className="text-2xl font-bold mb-6 text-center">Create Account</h1>
+    <AuthShell>
+      <form className="auth-form" onSubmit={handleSubmit}>
+        <h1 className="auth-title">Create account</h1>
 
-        {error && <p className="text-red-600 text-sm mb-4">{error}</p>}
+        {error && (
+          <div className="form-error" role="alert">
+            {error}
+          </div>
+        )}
 
-        <label className="block text-sm mb-1">Name</label>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="w-full border rounded px-3 py-2 mb-4"
-          required
-        />
+        <label className="field-group">
+          <span className="label">Name</span>
+          <input className="field" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+        </label>
 
-        <label className="block text-sm mb-1">Email</label>
-        <input
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="w-full border rounded px-3 py-2 mb-4"
-          required
-        />
+        <label className="field-group">
+          <span className="label">Email</span>
+          <input
+            className="field"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </label>
 
-        <label className="block text-sm mb-1">Password</label>
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="w-full border rounded px-3 py-2 mb-6"
-          minLength={6}
-          required
-        />
+        <label className="field-group">
+          <span className="label">Password</span>
+          <input
+            className="field"
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            minLength={6}
+            required
+          />
+          <span className="hint">At least 6 characters</span>
+        </label>
 
-        <button className="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700">
-          Sign Up
+        <button className="btn btn-primary" disabled={busy} style={{ height: 42 }}>
+          {busy ? "Creating..." : "Create account"}
         </button>
 
-        <p className="text-sm text-center mt-4">
-          Already have an account?{" "}
-          <Link to="/login" className="text-blue-600 hover:underline">
-            Login
-          </Link>
+        <p className="hint" style={{ textAlign: "center" }}>
+          Already registered? <Link to="/login">Sign in</Link>
         </p>
       </form>
-    </div>
+    </AuthShell>
   );
 }

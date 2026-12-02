@@ -37,6 +37,9 @@ describe("filters", () => {
     assert.deepEqual(ids(filterAndSort(products, { category: "Uncategorized" })), [4, 5]);
     assert.deepEqual(ids(filterAndSort(products, { category: "Electronics" })), [1, 2]);
   });
+  test("restock shortcut shows low and out of stock, hides available", () => {
+    assert.deepEqual(ids(filterAndSort(products, { status: "restock" })), [2, 3]);
+  });
   test("by status", () => {
     assert.deepEqual(ids(filterAndSort(products, { status: "Low Stock" })), [2]);
   });

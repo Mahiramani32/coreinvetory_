@@ -2,12 +2,11 @@ import { useState } from "react";
 import * as XLSX from "xlsx";
 import api from "../api";
 import { normalizeRows, FIELD_LABELS } from "../utils/importMapping";
+import { useFeedback } from "../ui/Feedback";
+import { PageHeader } from "../ui/Bits";
+import { IconDownload, IconUpload } from "../ui/Icons";
 
-const STATUS_STYLES = {
-  ok: "bg-green-100 text-green-800",
-  skip: "bg-yellow-100 text-yellow-800",
-  error: "bg-red-100 text-red-800",
-};
+const STATUS_TAG = { ok: "tag-ok", skip: "tag-low", error: "tag-out" };
 const STATUS_LABELS = { ok: "Will import", skip: "Skipped", error: "Error" };
 
 function today() {
@@ -22,17 +21,23 @@ function downloadSheet(rows, sheetName, filename) {
 }
 
 export default function ImportExport() {
-  const user = JSON.parse(localStorage.getItem("user"));
+  let user = null;
+  try {
+    user = JSON.parse(localStorage.getItem("user"));
+  } catch {
+    user = null;
+  }
   const isAdmin = user?.role === "admin";
+  const { toast, confirm } = useFeedback();
+  const [dragging, setDragging] = useState(false);
 
   const [fileName, setFileName] = useState("");
   const [parsed, setParsed] = useState(null); // output of normalizeRows
   const [preview, setPreview] = useState(null); // response of dry run
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState({ text: "", ok: true });
 
   function fail(text) {
-    setMessage({ text, ok: false });
+    toast.error(text);
   }
 
   function reset() {
@@ -42,13 +47,21 @@ export default function ImportExport() {
   }
 
   // ---------- Import ----------
-  async function handleFile(e) {
+  function handleFile(e) {
     const file = e.target.files[0];
     e.target.value = ""; // allow choosing the same file again
-    if (!file) return;
+    if (file) processFile(file);
+  }
 
+  function handleDrop(e) {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && isAdmin) processFile(file);
+  }
+
+  async function processFile(file) {
     reset();
-    setMessage({ text: "", ok: true });
     setBusy(true);
     try {
       const buffer = await file.arrayBuffer();
@@ -88,10 +101,17 @@ export default function ImportExport() {
   }
 
   async function confirmImport() {
+    const n = summary.toImport;
+    const ok = await confirm({
+      title: `Import ${n} product${n === 1 ? "" : "s"}?`,
+      body: "Everything is saved together. If anything fails, nothing is saved.",
+      confirmLabel: "Import",
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       const res = await api.post("/import/products", { rows: parsed.rows, dry_run: false });
-      setMessage({ text: res.data.message, ok: true });
+      toast.ok(res.data.message || "Import complete");
       reset();
     } catch (err) {
       fail(err.response?.data?.message || err.response?.data?.error || "Import failed. Nothing was saved");
@@ -119,7 +139,6 @@ export default function ImportExport() {
 
   // ---------- Export ----------
   async function exportData(kind) {
-    setMessage({ text: "", ok: true });
     try {
       if (kind === "products") {
         const res = await api.get("/products");
@@ -137,6 +156,7 @@ export default function ImportExport() {
           "Products",
           `products-${today()}.xlsx`
         );
+        toast.ok("Products exported");
       } else if (kind === "sales") {
         const res = await api.get("/sales");
         downloadSheet(
@@ -187,138 +207,155 @@ export default function ImportExport() {
   const rowsByIndex = parsed ? parsed.rows : [];
   const summary = preview?.summary;
 
+  const exports = [
+    ["products", "Products"],
+    ["sales", "Sales"],
+    ["purchases", "Purchases"],
+    ["history", "Stock history (latest 500)"],
+  ];
+
   return (
-    <div>
-      <h1 className="text-2xl font-bold mb-6">Import / Export</h1>
+    <>
+      <PageHeader title="Import and export" subtitle="Move data between CoreInventory and Excel." />
 
-      {message.text && (
-        <p className={`mb-4 ${message.ok ? "text-green-700" : "text-red-600"}`}>{message.text}</p>
-      )}
-
-      <div className="bg-white rounded shadow p-6 mb-6">
-        <h2 className="font-semibold mb-1">Export to Excel</h2>
-        <p className="text-sm text-gray-500 mb-4">Download your data as an .xlsx file.</p>
-        <div className="flex flex-wrap gap-3">
-          <button onClick={() => exportData("products")} className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
-            Products
-          </button>
-          <button onClick={() => exportData("sales")} className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
-            Sales
-          </button>
-          <button onClick={() => exportData("purchases")} className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
-            Purchases
-          </button>
-          <button onClick={() => exportData("history")} className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
-            Stock history (latest 500)
-          </button>
-        </div>
-      </div>
-
-      {isAdmin ? (
-        <div className="bg-white rounded shadow p-6">
-          <h2 className="font-semibold mb-1">Import products from Excel or CSV</h2>
-          <p className="text-sm text-gray-500 mb-4">
-            Columns can be in any order and named naturally (for example "Qty" or "Product Name"). You will see a
-            preview before anything is saved. Products that already exist are skipped.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3 mb-4">
-            <label className="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 cursor-pointer">
-              Choose file
-              <input type="file" accept=".xlsx,.xls,.csv" onChange={handleFile} className="hidden" disabled={busy} />
-            </label>
-            <button onClick={downloadTemplate} className="px-4 py-2 rounded border hover:bg-gray-50">
-              Download template
-            </button>
-            {fileName && <span className="text-sm text-gray-600">{fileName}</span>}
-            {busy && <span className="text-sm text-gray-500">Working...</span>}
-          </div>
-
-          {parsed && parsed.missingRequired.length === 0 && (
-            <div className="text-sm text-gray-600 mb-4">
-              <p className="mb-1">
-                <span className="font-medium">Columns matched:</span>{" "}
-                {Object.entries(parsed.mapping)
-                  .map(([field, header]) => `${header} → ${FIELD_LABELS[field]}`)
-                  .join(", ")}
-              </p>
-              {parsed.unmapped.length > 0 && (
-                <p className="text-yellow-700">Ignored columns: {parsed.unmapped.join(", ")}</p>
-              )}
-              {parsed.skippedBlank > 0 && <p>Blank rows ignored: {parsed.skippedBlank}</p>}
+      <div className="stack">
+        <section className="panel">
+          <div className="panel-head">
+            <div>
+              <h2 className="panel-title">Export to Excel</h2>
+              <div className="panel-sub">Download your data as an .xlsx file.</div>
             </div>
-          )}
+          </div>
+          <div className="panel-body" style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            {exports.map(([kind, label]) => (
+              <button key={kind} className="btn" onClick={() => exportData(kind)}>
+                <IconDownload size={16} /> {label}
+              </button>
+            ))}
+          </div>
+        </section>
 
-          {summary && (
-            <>
-              <div className="flex flex-wrap gap-4 mb-3 text-sm">
-                <span className="text-green-700 font-medium">{summary.toImport} will be imported</span>
-                <span className="text-yellow-700 font-medium">{summary.skipped} skipped</span>
-                <span className="text-red-600 font-medium">{summary.errors} with errors</span>
+        {isAdmin ? (
+          <section className="panel">
+            <div className="panel-head">
+              <div>
+                <h2 className="panel-title">Import products</h2>
+                <div className="panel-sub">
+                  Excel or CSV. Columns can be in any order and named naturally, such as "Qty" or "Product Name".
+                  Nothing is saved until you confirm the preview. Products that already exist are skipped.
+                </div>
               </div>
+              <button className="btn btn-sm" onClick={downloadTemplate}>
+                <IconDownload size={14} /> Template
+              </button>
+            </div>
 
-              <div className="border rounded overflow-auto max-h-96 mb-4">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-gray-50 border-b sticky top-0">
-                    <tr>
-                      <th className="p-2">Row</th>
-                      <th className="p-2">Name</th>
-                      <th className="p-2">Category</th>
-                      <th className="p-2">Price</th>
-                      <th className="p-2">Qty</th>
-                      <th className="p-2">Min</th>
-                      <th className="p-2">Supplier</th>
-                      <th className="p-2">Result</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.results.map((r, i) => {
-                      const src = rowsByIndex[i] || {};
-                      const notes = [...r.messages, ...r.warnings];
-                      return (
-                        <tr key={i} className="border-b align-top">
-                          <td className="p-2">{r.row}</td>
-                          <td className="p-2">{src.name}</td>
-                          <td className="p-2">{src.category || "-"}</td>
-                          <td className="p-2">{src.price === "" ? "-" : String(src.price)}</td>
-                          <td className="p-2">{src.quantity === "" ? "0" : String(src.quantity)}</td>
-                          <td className="p-2">{src.minimum_stock === "" ? "5" : String(src.minimum_stock)}</td>
-                          <td className="p-2">{src.supplier || "-"}</td>
-                          <td className="p-2">
-                            <span className={`px-2 py-1 rounded text-xs font-medium ${STATUS_STYLES[r.status]}`}>
-                              {STATUS_LABELS[r.status]}
-                            </span>
-                            {notes.map((n, k) => (
-                              <p key={k} className="text-xs text-gray-600 mt-1">
-                                {n}
-                              </p>
-                            ))}
-                          </td>
+            <div className="panel-body" style={{ display: "grid", gap: 16 }}>
+              <label
+                className={`dropzone${dragging ? " is-over" : ""}`}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={handleDrop}
+                style={{ cursor: busy ? "progress" : "pointer" }}
+              >
+                <IconUpload size={26} />
+                <span className="dropzone-title">{busy ? "Reading file..." : "Drop a file here or click to choose"}</span>
+                <span className="hint">{fileName || ".xlsx, .xls or .csv. Row 1 must be the column headings."}</span>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  onChange={handleFile}
+                  disabled={busy}
+                  style={{ position: "absolute", opacity: 0, width: 1, height: 1 }}
+                />
+              </label>
+
+              {parsed && parsed.missingRequired.length === 0 && (
+                <div className="hint" style={{ display: "grid", gap: 4 }}>
+                  <span>
+                    <b style={{ color: "var(--dust)", fontWeight: 600 }}>Columns matched:</b>{" "}
+                    {Object.entries(parsed.mapping)
+                      .map(([field, header]) => `${header} as ${FIELD_LABELS[field]}`)
+                      .join(", ")}
+                  </span>
+                  {parsed.unmapped.length > 0 && (
+                    <span style={{ color: "var(--low)" }}>Ignored columns: {parsed.unmapped.join(", ")}</span>
+                  )}
+                  {parsed.skippedBlank > 0 && <span>Blank rows ignored: {parsed.skippedBlank}</span>}
+                </div>
+              )}
+
+              {summary && (
+                <>
+                  <div className="tally">
+                    <span style={{ color: "var(--ok)" }}>{summary.toImport} will be imported</span>
+                    <span style={{ color: "var(--low)" }}>{summary.skipped} skipped</span>
+                    <span style={{ color: "var(--out)" }}>{summary.errors} with errors</span>
+                  </div>
+
+                  <div className="scroll-box">
+                    <table className="table" style={{ fontSize: 15 }}>
+                      <thead>
+                        <tr>
+                          {["Row", "Name", "Category", "Price", "Qty", "Min", "Supplier", "Result"].map((h) => (
+                            <th key={h} style={{ position: "sticky", top: 0, background: "var(--deck)" }}>
+                              {h}
+                            </th>
+                          ))}
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                      </thead>
+                      <tbody>
+                        {preview.results.map((r, i) => {
+                          const src = rowsByIndex[i] || {};
+                          const notes = [...r.messages, ...r.warnings];
+                          return (
+                            <tr key={i} style={{ verticalAlign: "top" }}>
+                              <td className="cell-sub">{r.row}</td>
+                              <td>{src.name}</td>
+                              <td>{src.category || "-"}</td>
+                              <td>{src.price === "" ? "-" : String(src.price)}</td>
+                              <td>{src.quantity === "" ? "0" : String(src.quantity)}</td>
+                              <td>{src.minimum_stock === "" ? "5" : String(src.minimum_stock)}</td>
+                              <td>{src.supplier || "-"}</td>
+                              <td>
+                                <span className={`tag ${STATUS_TAG[r.status]}`}>{STATUS_LABELS[r.status]}</span>
+                                {notes.map((n, k) => (
+                                  <div key={k} className="cell-sub" style={{ marginTop: 4 }}>
+                                    {n}
+                                  </div>
+                                ))}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
 
-              <div className="flex gap-3">
-                <button
-                  onClick={confirmImport}
-                  disabled={busy || summary.toImport === 0}
-                  className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 disabled:opacity-50"
-                >
-                  Import {summary.toImport} product{summary.toImport === 1 ? "" : "s"}
-                </button>
-                <button onClick={reset} className="px-4 py-2 rounded border hover:bg-gray-50">
-                  Cancel
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-      ) : (
-        <p className="text-gray-500">Only admins can import products.</p>
-      )}
-    </div>
+                  <div style={{ display: "flex", gap: 10 }}>
+                    <button className="btn btn-primary" onClick={confirmImport} disabled={busy || summary.toImport === 0}>
+                      Import {summary.toImport} product{summary.toImport === 1 ? "" : "s"}
+                    </button>
+                    <button className="btn" onClick={reset}>
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
+        ) : (
+          <div className="panel">
+            <div className="empty">
+              <div className="empty-title">Admins only</div>
+              Only admins can import products. You can still export.
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   );
 }

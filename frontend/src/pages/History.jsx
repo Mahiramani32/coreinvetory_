@@ -1,22 +1,41 @@
 import { useEffect, useState } from "react";
 import api from "../api";
+import Drawer from "../ui/Drawer";
+import { useFeedback } from "../ui/Feedback";
+import { EmptyState, Field, PageHeader, SkeletonRows, dateTime } from "../ui/Bits";
+import { IconSlider } from "../ui/Icons";
 
-const TYPE_STYLES = {
-  OPENING: "bg-gray-100 text-gray-700",
-  PURCHASE: "bg-green-100 text-green-800",
-  SALE: "bg-red-100 text-red-800",
-  ADJUSTMENT: "bg-amber-100 text-amber-800",
+const TYPE_TAG = {
+  OPENING: "tag-muted",
+  PURCHASE: "tag-info",
+  SALE: "tag-low",
+  ADJUSTMENT: "tag-muted",
 };
+const TYPE_LABEL = { OPENING: "Opening", PURCHASE: "Purchase", SALE: "Sale", ADJUSTMENT: "Adjustment" };
+
+function readUser() {
+  try {
+    return JSON.parse(localStorage.getItem("user")) || {};
+  } catch {
+    return {};
+  }
+}
+
+const emptyAdjust = { product_id: "", new_quantity: "", reason: "" };
 
 export default function History() {
-  const user = JSON.parse(localStorage.getItem("user"));
-  const isAdmin = user?.role === "admin";
+  const isAdmin = readUser().role === "admin";
+  const { toast } = useFeedback();
 
   const [movements, setMovements] = useState([]);
   const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [filters, setFilters] = useState({ product_id: "", type: "" });
-  const [adjust, setAdjust] = useState({ product_id: "", new_quantity: "", reason: "" });
-  const [message, setMessage] = useState({ text: "", ok: true });
+  const [showAdjust, setShowAdjust] = useState(false);
+  const [adjust, setAdjust] = useState(emptyAdjust);
+  const [formError, setFormError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   async function loadMovements(f = filters) {
     try {
@@ -25,8 +44,11 @@ export default function History() {
       if (f.type) params.type = f.type;
       const res = await api.get("/movements", { params });
       setMovements(res.data);
-    } catch (err) {
-      setMessage({ text: "Could not load history", ok: false });
+      setLoadError("");
+    } catch {
+      setLoadError("Could not load history. Check that the server is running.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -34,8 +56,8 @@ export default function History() {
     try {
       const res = await api.get("/products");
       setProducts(res.data);
-    } catch (err) {
-      setMessage({ text: "Could not load products", ok: false });
+    } catch {
+      setLoadError("Could not load products.");
     }
   }
 
@@ -54,88 +76,58 @@ export default function History() {
     setAdjust({ ...adjust, [e.target.name]: e.target.value });
   }
 
+  function closeAdjust() {
+    setShowAdjust(false);
+    setFormError("");
+  }
+
   async function handleAdjust(e) {
     e.preventDefault();
+    setSaving(true);
+    setFormError("");
     try {
       const res = await api.post(`/products/${adjust.product_id}/adjust`, {
         new_quantity: adjust.new_quantity,
         reason: adjust.reason,
       });
-      setMessage({ text: res.data.message, ok: true });
-      setAdjust({ product_id: "", new_quantity: "", reason: "" });
+      toast.ok(res.data.message || "Stock adjusted");
+      setAdjust(emptyAdjust);
+      closeAdjust();
       loadProducts();
       loadMovements();
     } catch (err) {
-      setMessage({
-        text: err.response?.data?.message || "Something went wrong",
-        ok: false,
-      });
+      setFormError(err.response?.data?.message || "Could not adjust the stock.");
+    } finally {
+      setSaving(false);
     }
   }
 
+  const adjProduct = products.find((p) => String(p.id) === String(adjust.product_id));
+  const diff = adjProduct && adjust.new_quantity !== "" ? Number(adjust.new_quantity) - Number(adjProduct.quantity) : null;
+  const filtered = filters.product_id !== "" || filters.type !== "";
+
   return (
-    <div>
-      <h1 className="text-2xl font-bold mb-2">Stock History</h1>
-      <p className="text-gray-600 mb-6">
-        Every stock change is recorded here and can never be edited or deleted.
-      </p>
+    <>
+      <PageHeader
+        title="Stock history"
+        subtitle="Every stock change is recorded here and cannot be edited or deleted."
+        actions={
+          isAdmin && (
+            <button className="btn" onClick={() => setShowAdjust(true)}>
+              <IconSlider size={16} /> Adjust stock
+            </button>
+          )
+        }
+      />
 
-      {message.text && (
-        <p className={`mb-4 ${message.ok ? "text-green-700" : "text-red-600"}`}>
-          {message.text}
-        </p>
+      {loadError && (
+        <div className="form-error" style={{ marginBottom: 16 }}>
+          {loadError}
+        </div>
       )}
 
-      {isAdmin && (
-        <form
-          onSubmit={handleAdjust}
-          className="bg-white p-6 rounded shadow mb-6 grid grid-cols-4 gap-4"
-        >
-          <select
-            name="product_id"
-            value={adjust.product_id}
-            onChange={handleAdjustChange}
-            className="border rounded px-3 py-2"
-            required
-          >
-            <option value="">Adjust stock for...</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} (now: {p.quantity})
-              </option>
-            ))}
-          </select>
-          <input
-            name="new_quantity"
-            type="number"
-            min="0"
-            placeholder="Correct quantity"
-            value={adjust.new_quantity}
-            onChange={handleAdjustChange}
-            className="border rounded px-3 py-2"
-            required
-          />
-          <input
-            name="reason"
-            placeholder="Reason (e.g. physical count)"
-            value={adjust.reason}
-            onChange={handleAdjustChange}
-            className="border rounded px-3 py-2"
-            required
-          />
-          <button className="bg-blue-600 text-white rounded hover:bg-blue-700">
-            Adjust Stock
-          </button>
-        </form>
-      )}
-
-      <div className="flex gap-4 mb-4">
-        <select
-          name="product_id"
-          value={filters.product_id}
-          onChange={handleFilter}
-          className="border rounded px-3 py-2 bg-white"
-        >
+      <div className="toolbar">
+        <select className="field" name="product_id" aria-label="Filter by product" value={filters.product_id} onChange={handleFilter}>
           <option value="">All products</option>
           {products.map((p) => (
             <option key={p.id} value={p.id}>
@@ -143,72 +135,127 @@ export default function History() {
             </option>
           ))}
         </select>
-        <select
-          name="type"
-          value={filters.type}
-          onChange={handleFilter}
-          className="border rounded px-3 py-2 bg-white"
-        >
+        <select className="field" name="type" aria-label="Filter by type" value={filters.type} onChange={handleFilter}>
           <option value="">All types</option>
-          <option value="OPENING">Opening</option>
-          <option value="PURCHASE">Purchase</option>
-          <option value="SALE">Sale</option>
-          <option value="ADJUSTMENT">Adjustment</option>
+          {Object.entries(TYPE_LABEL).map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
         </select>
+        <span className="spacer">{movements.length} entries</span>
       </div>
 
-      <div className="bg-white rounded shadow overflow-x-auto">
-        <table className="w-full text-left">
-          <thead className="bg-gray-50 border-b">
-            <tr>
-              <th className="p-3">Date</th>
-              <th className="p-3">Product</th>
-              <th className="p-3">Type</th>
-              <th className="p-3">Change</th>
-              <th className="p-3">Before → After</th>
-              <th className="p-3">Reason</th>
-              <th className="p-3">By</th>
-            </tr>
-          </thead>
-          <tbody>
-            {movements.length === 0 && (
-              <tr>
-                <td colSpan="7" className="p-4 text-center text-gray-500">
-                  No stock movements yet
-                </td>
-              </tr>
-            )}
-            {movements.map((m) => (
-              <tr key={m.id} className="border-b">
-                <td className="p-3">{new Date(m.created_at).toLocaleString()}</td>
-                <td className="p-3">{m.product_name}</td>
-                <td className="p-3">
-                  <span
-                    className={`px-2 py-1 rounded text-xs font-medium ${
-                      TYPE_STYLES[m.movement_type] || ""
-                    }`}
-                  >
-                    {m.movement_type}
-                  </span>
-                </td>
-                <td
-                  className={`p-3 font-semibold ${
-                    m.quantity_change > 0 ? "text-green-700" : "text-red-600"
-                  }`}
-                >
-                  {m.quantity_change > 0 ? "+" : ""}
-                  {m.quantity_change}
-                </td>
-                <td className="p-3">
-                  {m.quantity_before} → {m.quantity_after}
-                </td>
-                <td className="p-3 text-gray-600">{m.reason || "-"}</td>
-                <td className="p-3 text-gray-600">{m.user_name || "-"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="panel">
+        {loading ? (
+          <SkeletonRows rows={6} cols={5} />
+        ) : movements.length === 0 ? (
+          <EmptyState title={filtered ? "Nothing matches" : "No stock movements yet"}>
+            {filtered ? "Try a different product or type." : "Purchases, sales and adjustments will be listed here."}
+          </EmptyState>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Product</th>
+                  <th>Type</th>
+                  <th className="num">Change</th>
+                  <th className="num">Before to after</th>
+                  <th>Reason</th>
+                  <th>By</th>
+                </tr>
+              </thead>
+              <tbody>
+                {movements.map((m) => (
+                  <tr key={m.id}>
+                    <td className="cell-sub">{dateTime(m.created_at)}</td>
+                    <td style={{ fontWeight: 600 }}>{m.product_name}</td>
+                    <td>
+                      <span className={`tag ${TYPE_TAG[m.movement_type] || "tag-muted"}`}>
+                        {TYPE_LABEL[m.movement_type] || m.movement_type}
+                      </span>
+                    </td>
+                    <td className={`num ${m.quantity_change > 0 ? "delta-up" : "delta-down"}`}>
+                      {m.quantity_change > 0 ? "+" : ""}
+                      {m.quantity_change}
+                    </td>
+                    <td className="num cell-sub">
+                      {m.quantity_before} to {m.quantity_after}
+                    </td>
+                    <td className="cell-sub">{m.reason || "-"}</td>
+                    <td className="cell-sub">{m.user_name || "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
-    </div>
+
+      {showAdjust && (
+        <Drawer
+          title="Adjust stock"
+          onClose={closeAdjust}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={closeAdjust}>
+                Cancel
+              </button>
+              <button type="submit" form="adjust-form" className="btn btn-primary" disabled={saving}>
+                {saving ? "Saving..." : "Save adjustment"}
+              </button>
+            </>
+          }
+        >
+          <form id="adjust-form" className="drawer-body" onSubmit={handleAdjust}>
+            <p className="hint">Use this after a physical count. The old and new numbers are both kept in history.</p>
+            {formError && (
+              <div className="form-error" role="alert">
+                {formError}
+              </div>
+            )}
+            <Field label="Product">
+              <select className="field" name="product_id" value={adjust.product_id} onChange={handleAdjustChange} required>
+                <option value="">Choose a product</option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.quantity} now)
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Counted quantity">
+              <input
+                className="field"
+                name="new_quantity"
+                type="number"
+                min="0"
+                value={adjust.new_quantity}
+                onChange={handleAdjustChange}
+                required
+              />
+            </Field>
+            {diff !== null && (
+              <div className="preview" aria-live="polite">
+                <span>Change from current stock</span>
+                <strong>{diff > 0 ? `+${diff}` : diff}</strong>
+              </div>
+            )}
+            <Field label="Reason">
+              <input
+                className="field"
+                name="reason"
+                placeholder="For example: physical count"
+                value={adjust.reason}
+                onChange={handleAdjustChange}
+                required
+              />
+            </Field>
+          </form>
+        </Drawer>
+      )}
+    </>
   );
 }

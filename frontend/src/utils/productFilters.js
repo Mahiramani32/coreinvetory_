@@ -24,7 +24,10 @@ export function filterAndSort(products, { search = "", category = "", status = "
 
   const rows = products.filter((p) => {
     if (category && categoryOf(p) !== category) return false;
-    if (status && p.status !== status) return false;
+    // "restock" is a shortcut for anything that is not fully available
+    if (status === "restock") {
+      if (p.status === "Available") return false;
+    } else if (status && p.status !== status) return false;
     if (q) {
       const haystack = `${p.name} ${p.category || ""} ${p.supplier_name || ""}`.toLowerCase();
       if (!haystack.includes(q)) return false;

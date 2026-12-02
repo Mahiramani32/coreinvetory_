@@ -14,56 +14,55 @@ import {
   Cell,
 } from "recharts";
 import api from "../api";
-
-const statusColors = {
-  Available: "bg-green-100 text-green-800",
-  "Low Stock": "bg-yellow-100 text-yellow-800",
-  "Out of Stock": "bg-red-100 text-red-800",
-};
-
-const COLORS = {
-  bar: "#2563eb",
-  barMuted: "#bfdbfe",
-  stockIn: "#16a34a",
-  stockOut: "#dc2626",
-  top: "#7c3aed",
-};
+import { palette, tooltipStyle, axisProps } from "../theme";
+import { EmptyState, PageHeader, SkeletonRows, StatusTag, StockGauge, money } from "../ui/Bits";
+import { IconClose } from "../ui/Icons";
 
 function categoryOf(p) {
   return (p.category || "").trim() || "Uncategorized";
 }
 
-function Card({ title, value, color }) {
+// Sold out first, then low stock, then the rest; closest to empty first inside each group.
+const RANK = { "Out of Stock": 0, "Low Stock": 1, Available: 2 };
+function byUrgency(a, b) {
   return (
-    <div className="bg-white p-6 rounded shadow">
-      <p className="text-gray-500 text-sm">{title}</p>
-      <p className={`text-3xl font-bold mt-2 ${color}`}>{value}</p>
-    </div>
+    RANK[a.status] - RANK[b.status] ||
+    Number(a.quantity) / (Number(a.minimum_stock) || 1) - Number(b.quantity) / (Number(b.minimum_stock) || 1)
   );
 }
 
-function ChartBox({ title, hint, right, children }) {
+function Stat({ label, value, to, low }) {
+  const body = (
+    <>
+      <div className="stat-label">{label}</div>
+      <div className={`stat-value${low ? " is-low" : ""}`}>{value}</div>
+    </>
+  );
+  return to ? (
+    <Link to={to} className="stat">
+      {body}
+    </Link>
+  ) : (
+    <div className="stat">{body}</div>
+  );
+}
+
+function ChartPanel({ title, hint, right, children }) {
   return (
-    <div className="bg-white rounded shadow p-4">
-      <div className="flex justify-between items-start mb-3">
+    <section className="panel">
+      <div className="panel-head">
         <div>
-          <h2 className="font-semibold">{title}</h2>
-          {hint && <p className="text-xs text-gray-500">{hint}</p>}
+          <h2 className="panel-title">{title}</h2>
+          {hint && <div className="panel-sub">{hint}</div>}
         </div>
         {right}
       </div>
-      <div className="h-64">{children}</div>
-    </div>
+      <div className="chart-box">{children}</div>
+    </section>
   );
 }
 
-function Empty({ text }) {
-  return (
-    <div className="h-full flex items-center justify-center text-gray-500 text-sm">
-      {text}
-    </div>
-  );
-}
+const ChartEmpty = ({ text }) => <div className="chart-empty">{text}</div>;
 
 export default function Dashboard() {
   const [stats, setStats] = useState(null);
@@ -80,14 +79,11 @@ export default function Dashboard() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [d, p] = await Promise.all([
-          api.get("/dashboard"),
-          api.get("/products"),
-        ]);
+        const [d, p] = await Promise.all([api.get("/dashboard"), api.get("/products")]);
         setStats(d.data);
         setProducts(p.data);
-      } catch (err) {
-        setError("Could not load dashboard");
+      } catch {
+        setError("Could not load the dashboard. Check that the server is running.");
       }
     }
     loadData();
@@ -100,8 +96,8 @@ export default function Dashboard() {
         const res = await api.get("/dashboard/charts", { params: { days } });
         setCharts(res.data);
         setChartError("");
-      } catch (err) {
-        setChartError("Could not load charts");
+      } catch {
+        setChartError("Could not load the charts.");
       }
     }
     loadCharts();
@@ -113,250 +109,194 @@ export default function Dashboard() {
     setCategory((current) => (current === name ? null : name));
   }
 
-  const visible = products.filter(
-    (p) =>
-      (!category || categoryOf(p) === category) &&
-      (tab === "all" || p.status !== "Available")
-  );
+  if (error) return <div className="form-error">{error}</div>;
+  if (!stats) {
+    return (
+      <>
+        <PageHeader title="Dashboard" />
+        <div className="panel">
+          <SkeletonRows rows={5} cols={4} />
+        </div>
+      </>
+    );
+  }
 
-  if (error) return <p className="text-red-600">{error}</p>;
-  if (!stats) return <p className="text-gray-500">Loading...</p>;
+  const visible = products
+    .filter((p) => (!category || categoryOf(p) === category) && (tab === "all" || p.status !== "Available"))
+    .sort(byUrgency);
 
-  const hasActivity =
-    charts && charts.movement.some((m) => m.stockIn > 0 || m.stockOut > 0);
+  const hasActivity = charts && charts.movement.some((m) => m.stockIn > 0 || m.stockOut > 0);
+  const lowCount = Number(stats.lowStockItems) || 0;
 
   return (
-    <div>
-      <h1 className="text-2xl font-bold mb-6">Dashboard</h1>
+    <>
+      <PageHeader
+        title="Dashboard"
+        subtitle={
+          lowCount > 0
+            ? `${lowCount} ${lowCount === 1 ? "product needs" : "products need"} restocking.`
+            : "Everything is above its minimum level."
+        }
+      />
 
-      <div className="grid grid-cols-5 gap-4 mb-6">
-        <Card title="Total Products" value={stats.totalProducts} color="text-blue-600" />
-        <Card title="Low Stock Items" value={stats.lowStockItems} color="text-yellow-600" />
-        <Card title="Total Purchased" value={stats.totalPurchased} color="text-green-600" />
-        <Card title="Total Sold" value={stats.totalSold} color="text-purple-600" />
-        <Card
-          title="Stock Value"
-          value={charts ? `₹${charts.stockValue.toLocaleString("en-IN")}` : "-"}
-          color="text-gray-800"
-        />
-      </div>
+      <div className="stack">
+        <section className="panel stats" aria-label="Summary">
+          <Stat label="Products" value={stats.totalProducts} to="/products" />
+          <Stat label="Need restocking" value={stats.lowStockItems} low={lowCount > 0} to="/products?status=restock" />
+          <Stat label="Units purchased" value={Number(stats.totalPurchased).toLocaleString("en-IN")} to="/purchases" />
+          <Stat label="Units sold" value={Number(stats.totalSold).toLocaleString("en-IN")} to="/sales" />
+          <Stat label="Stock value" value={charts ? money(charts.stockValue) : "-"} />
+        </section>
 
-      {chartError && <p className="text-red-600 mb-4">{chartError}</p>}
-
-      {charts && (
-        <div className="grid grid-cols-2 gap-4 mb-6">
-          <ChartBox
-            title="Stock by category"
-            hint="Click a bar to filter the table below"
-          >
-            {charts.byCategory.length === 0 ? (
-              <Empty text="No products yet" />
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={charts.byCategory}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="category" tick={{ fontSize: 12 }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                  <Tooltip
-                    formatter={(v, name) => [v, name === "units" ? "Units in stock" : name]}
-                  />
-                  <Bar
-                    dataKey="units"
-                    name="units"
-                    radius={[4, 4, 0, 0]}
-                    cursor="pointer"
-                    onClick={toggleCategory}
-                  >
-                    {charts.byCategory.map((c) => (
-                      <Cell
-                        key={c.category}
-                        fill={
-                          !category || category === c.category
-                            ? COLORS.bar
-                            : COLORS.barMuted
-                        }
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </ChartBox>
-
-          <ChartBox
-            title="Stock movement"
-            hint="Units bought vs sold per day"
-            right={
-              <div className="flex gap-1">
-                {[7, 30, 90].map((d) => (
-                  <button
-                    key={d}
-                    onClick={() => setDays(d)}
-                    className={`px-2 py-1 text-xs rounded ${
-                      days === d
-                        ? "bg-blue-600 text-white"
-                        : "bg-gray-100 hover:bg-gray-200"
-                    }`}
-                  >
-                    {d}d
-                  </button>
-                ))}
+        <section className="panel">
+          <div className="panel-head">
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              <div className="seg" role="group" aria-label="Which products to show">
+                <button aria-pressed={tab === "restock"} onClick={() => setTab("restock")}>
+                  Needs restocking
+                </button>
+                <button aria-pressed={tab === "all"} onClick={() => setTab("all")}>
+                  All products
+                </button>
               </div>
-            }
-          >
-            {!hasActivity ? (
-              <Empty text={`No purchases or sales in the last ${days} days`} />
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={charts.movement}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                  <XAxis
-                    dataKey="date"
-                    tick={{ fontSize: 11 }}
-                    tickFormatter={(d) => d.slice(5)}
-                    minTickGap={20}
-                  />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                  <Tooltip />
-                  <Legend />
-                  <Line
-                    type="monotone"
-                    dataKey="stockIn"
-                    name="Stock in"
-                    stroke={COLORS.stockIn}
-                    strokeWidth={2}
-                    dot={false}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="stockOut"
-                    name="Stock out"
-                    stroke={COLORS.stockOut}
-                    strokeWidth={2}
-                    dot={false}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            )}
-          </ChartBox>
-
-          <ChartBox title={`Top sellers (last ${days} days)`} hint="Units sold">
-            {charts.topSellers.length === 0 ? (
-              <Empty text={`No sales in the last ${days} days`} />
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={charts.topSellers} layout="vertical">
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={110}
-                    tick={{ fontSize: 12 }}
-                  />
-                  <Tooltip formatter={(v) => [v, "Units sold"]} />
-                  <Bar dataKey="units" fill={COLORS.top} radius={[0, 4, 4, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </ChartBox>
-
-          <ChartBox title="Stock value by category" hint="Units × price (₹)">
-            {charts.byCategory.length === 0 ? (
-              <Empty text="No products yet" />
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={charts.byCategory}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="category" tick={{ fontSize: 12 }} />
-                  <YAxis tick={{ fontSize: 12 }} />
-                  <Tooltip
-                    formatter={(v) => [`₹${Number(v).toLocaleString("en-IN")}`, "Value"]}
-                  />
-                  <Bar dataKey="value" fill={COLORS.stockIn} radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </ChartBox>
-        </div>
-      )}
-
-      <div className="bg-white rounded shadow">
-        <div className="p-4 border-b flex justify-between items-center">
-          <div className="flex items-center gap-3">
-            <div className="flex gap-1">
-              <button
-                onClick={() => setTab("restock")}
-                className={`px-3 py-1 text-sm rounded ${
-                  tab === "restock"
-                    ? "bg-blue-600 text-white"
-                    : "bg-gray-100 hover:bg-gray-200"
-                }`}
-              >
-                Needs restocking
-              </button>
-              <button
-                onClick={() => setTab("all")}
-                className={`px-3 py-1 text-sm rounded ${
-                  tab === "all"
-                    ? "bg-blue-600 text-white"
-                    : "bg-gray-100 hover:bg-gray-200"
-                }`}
-              >
-                All products
-              </button>
+              {category && (
+                <span className="chip">
+                  Category: {category}
+                  <button aria-label="Clear category filter" onClick={() => setCategory(null)}>
+                    <IconClose size={14} />
+                  </button>
+                </span>
+              )}
             </div>
-            {category && (
-              <button
-                onClick={() => setCategory(null)}
-                className="text-sm bg-blue-50 text-blue-700 px-2 py-1 rounded hover:bg-blue-100"
-              >
-                Category: {category} ✕
-              </button>
-            )}
+            <Link to="/purchases">Record a purchase</Link>
           </div>
-          <Link to="/purchases" className="text-blue-600 text-sm hover:underline">
-            Record purchase →
-          </Link>
-        </div>
-        <table className="w-full text-left">
-          <thead className="bg-gray-50 border-b">
-            <tr>
-              <th className="p-3">Product</th>
-              <th className="p-3">Category</th>
-              <th className="p-3">Stock</th>
-              <th className="p-3">Minimum</th>
-              <th className="p-3">Supplier</th>
-              <th className="p-3">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.length === 0 && (
-              <tr>
-                <td colSpan="6" className="p-4 text-center text-gray-500">
-                  {tab === "restock"
-                    ? "All products are well stocked"
-                    : "No products found"}
-                </td>
-              </tr>
-            )}
-            {visible.map((p) => (
-              <tr key={p.id} className="border-b">
-                <td className="p-3">{p.name}</td>
-                <td className="p-3">{categoryOf(p)}</td>
-                <td className="p-3">{p.quantity}</td>
-                <td className="p-3">{p.minimum_stock}</td>
-                <td className="p-3">{p.supplier_name || "-"}</td>
-                <td className="p-3">
-                  <span className={`px-2 py-1 rounded text-sm ${statusColors[p.status]}`}>
-                    {p.status}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+
+          {visible.length === 0 ? (
+            <EmptyState title={tab === "restock" ? "Nothing to reorder" : "No products found"}>
+              {tab === "restock"
+                ? "Every product is above its minimum stock level."
+                : "Add products to start tracking stock."}
+            </EmptyState>
+          ) : (
+            <div>
+              {visible.map((p) => (
+                <div className="board-row" key={p.id}>
+                  <div>
+                    <div className="board-name">{p.name}</div>
+                    <div className="board-sub">{categoryOf(p)}</div>
+                  </div>
+                  <div className="board-level">
+                    <StockGauge quantity={p.quantity} minimum={p.minimum_stock} status={p.status} />
+                    <div className="board-level-text">
+                      <strong>{p.quantity}</strong> in stock, minimum {p.minimum_stock}
+                    </div>
+                  </div>
+                  <div className="board-sub">{p.supplier_name || "No supplier"}</div>
+                  <StatusTag status={p.status} />
+                  <Link className="btn btn-sm" to={`/purchases?product=${p.id}`}>
+                    Order
+                  </Link>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {chartError && <div className="form-error">{chartError}</div>}
+
+        {charts && (
+          <div className="charts">
+            <ChartPanel title="Stock by category" hint="Click a bar to filter the list above">
+              {charts.byCategory.length === 0 ? (
+                <ChartEmpty text="No products yet" />
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={charts.byCategory}>
+                    <CartesianGrid stroke={palette.seamSoft} vertical={false} />
+                    <XAxis dataKey="category" {...axisProps} />
+                    <YAxis allowDecimals={false} {...axisProps} />
+                    <Tooltip
+                      {...tooltipStyle}
+                      cursor={{ fill: palette.shelf }}
+                      formatter={(v) => [v, "Units in stock"]}
+                    />
+                    <Bar dataKey="units" name="units" radius={[3, 3, 0, 0]} cursor="pointer" onClick={toggleCategory}>
+                      {charts.byCategory.map((c) => (
+                        <Cell
+                          key={c.category}
+                          fill={!category || category === c.category ? palette.tape : palette.tapeDim}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </ChartPanel>
+
+            <ChartPanel
+              title="Stock movement"
+              hint="Units bought and sold per day"
+              right={
+                <div className="seg" role="group" aria-label="Time range">
+                  {[7, 30, 90].map((d) => (
+                    <button key={d} aria-pressed={days === d} onClick={() => setDays(d)}>
+                      {d}d
+                    </button>
+                  ))}
+                </div>
+              }
+            >
+              {!hasActivity ? (
+                <ChartEmpty text={`No purchases or sales in the last ${days} days`} />
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={charts.movement}>
+                    <CartesianGrid stroke={palette.seamSoft} vertical={false} />
+                    <XAxis dataKey="date" {...axisProps} tickFormatter={(d) => d.slice(5)} minTickGap={24} />
+                    <YAxis allowDecimals={false} {...axisProps} />
+                    <Tooltip {...tooltipStyle} />
+                    <Legend wrapperStyle={{ color: palette.dust, fontSize: 13 }} />
+                    <Line type="monotone" dataKey="stockIn" name="Stock in" stroke={palette.tape} strokeWidth={2} dot={false} />
+                    <Line type="monotone" dataKey="stockOut" name="Stock out" stroke={palette.low} strokeWidth={2} dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </ChartPanel>
+
+            <ChartPanel title={`Top sellers, last ${days} days`} hint="Units sold">
+              {charts.topSellers.length === 0 ? (
+                <ChartEmpty text={`No sales in the last ${days} days`} />
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={charts.topSellers} layout="vertical">
+                    <CartesianGrid stroke={palette.seamSoft} horizontal={false} />
+                    <XAxis type="number" allowDecimals={false} {...axisProps} />
+                    <YAxis type="category" dataKey="name" width={110} {...axisProps} />
+                    <Tooltip {...tooltipStyle} cursor={{ fill: palette.shelf }} formatter={(v) => [v, "Units sold"]} />
+                    <Bar dataKey="units" fill={palette.low} radius={[0, 3, 3, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </ChartPanel>
+
+            <ChartPanel title="Stock value by category" hint="Units multiplied by price">
+              {charts.byCategory.length === 0 ? (
+                <ChartEmpty text="No products yet" />
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={charts.byCategory}>
+                    <CartesianGrid stroke={palette.seamSoft} vertical={false} />
+                    <XAxis dataKey="category" {...axisProps} />
+                    <YAxis {...axisProps} />
+                    <Tooltip {...tooltipStyle} cursor={{ fill: palette.shelf }} formatter={(v) => [money(v), "Value"]} />
+                    <Bar dataKey="value" fill={palette.ok} radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </ChartPanel>
+          </div>
+        )}
       </div>
-    </div>
+    </>
   );
 }
